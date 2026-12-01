@@ -15,6 +15,7 @@ import { ConnectionsResource } from "./resources/connections.js";
 import { CronjobsResource } from "./resources/cronjobs.js";
 import { JobsResource } from "./resources/jobs.js";
 import { KeysResource } from "./resources/keys.js";
+import { ResourcesResource } from "./resources/resources.js";
 import { WorkflowsResource } from "./resources/workflows.js";
 
 /** Global API host — same default as the CLI (`SOLTI_API_URL_GLOBAL` override supported). */
@@ -44,6 +45,8 @@ export class SoltiClient {
   readonly keys: KeysResource;
   /** Workflow DAG orchestration (api 0.3.0): create / get / list / cancel. */
   readonly workflows: WorkflowsResource;
+  /** Cloud resource discovery (api spec §3.5): listStorages / listRepositories / listVMPools. */
+  readonly resources: ResourcesResource;
 
   constructor(options: SoltiClientOptions = {}) {
     const apiKey = options.apiKey ?? process.env.SOLTI_API_KEY;
@@ -59,6 +62,7 @@ export class SoltiClient {
     this.cronjobs = new CronjobsResource(this);
     this.keys = new KeysResource(this);
     this.workflows = new WorkflowsResource(this);
+    this.resources = new ResourcesResource(this);
   }
 
   /** Performs an API request. `path` is relative to the `/1` base (e.g. `jobs`). */

@@ -68,6 +68,13 @@ export { WorkflowsResource, mapWorkflow, mapWorkflowDetail } from "./resources/w
 export type { Key, CreateKeyRequest, CreateKeyResponse } from "./resources/keys.js";
 export { KeysResource } from "./resources/keys.js";
 
+export type {
+  ResourceData,
+  ResourceKind,
+  ResourcePlatform,
+} from "./resources/resources.js";
+export { ResourcesResource, mapResource } from "./resources/resources.js";
+
 export { TERMINAL_STATUSES } from "./resources/shared.js";
 export type { WorkflowStatus } from "./resources/shared.js";
 export type {

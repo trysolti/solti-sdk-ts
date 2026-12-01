@@ -17,6 +17,9 @@ import {
   type KeyRole,
   type MacroRegion,
   SoltiClient,
+  type ResourceData,
+  type ResourceKind,
+  type ResourcePlatform,
   type TerminalStatus,
   type VmStatus,
   type WorkflowData,
@@ -43,6 +46,11 @@ type AssertCloud = AssertExtends<CloudProvider, "aws" | "gcp" | "azure">;
 type AssertConnType = AssertExtends<ConnectionType, "aws" | "gcp" | "azure" | "r2" | "github">;
 type AssertRole = AssertExtends<KeyRole, "admin" | "developer" | "viewer">;
 type AssertMacro = AssertExtends<MacroRegion, "americas" | "europe" | "apac" | "africa" | "middle-east">;
+type AssertResourcePlatform = AssertExtends<
+  ResourcePlatform,
+  "aws" | "gcp" | "azure" | "r2" | "github" | "docker"
+>;
+type AssertResourceKind = AssertExtends<ResourceKind, "storage" | "repository" | "vm-pool">;
 type AssertWorkflowStatus = AssertExtends<
   WorkflowStatus,
   "running" | "succeeded" | "failed" | "cancelled"
@@ -309,5 +317,34 @@ describe("workflow typed contracts (api 0.3.0)", () => {
     expect(page.total).toBe(0);
     const detail: WorkflowDetailData = await client.workflows.get("wf-1");
     expect(detail.nodes).toEqual([]);
+  });
+});
+
+describe("resources discovery typed contracts (api spec §3.5)", () => {
+  it("types a discovery row with the exact type/platform unions", async () => {
+    const assertPlatform: AssertExtends<
+      ResourceData["connectionType"] | ResourceData["platform"],
+      ResourcePlatform
+    > = true;
+    void assertPlatform;
+    ts.setHandler((_q, res) =>
+      json(res, {
+        storages: [
+          {
+            type: "storage",
+            id: "aws:bucket",
+            name: "bucket",
+            connection_id: "c1",
+            connection_type: "aws",
+            platform: "aws",
+            metadata: {},
+          },
+        ],
+      }),
+    );
+    const rows: ResourceData[] = await client.resources.listStorages();
+    expect(rows).toHaveLength(1);
+    const kinds: ResourceKind[] = [rows[0]!.type, "repository", "vm-pool"];
+    expect(kinds).toContain("storage");
   });
 });

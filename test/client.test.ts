@@ -496,6 +496,106 @@ describe("workflows resource (api 0.3.0)", () => {
   });
 });
 
+describe("resources discovery (api spec §3.5)", () => {
+  it("lists storages, unwraps the storages envelope, and maps snake_case rows", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        storages: [
+          {
+            type: "storage",
+            id: "aws:ml-training-artifacts",
+            name: "ml-training-artifacts",
+            connection_id: "conn-1",
+            connection_type: "aws",
+            platform: "aws",
+            provider_scope: "123456789012",
+            metadata: { region: "us-east-1" },
+          },
+          {
+            type: "storage",
+            id: "r2:backup-bucket",
+            name: "backup-bucket",
+            connection_id: "conn-2",
+            connection_type: "r2",
+            platform: "r2",
+            metadata: {},
+          },
+        ],
+      }),
+    );
+    const storages = await client.resources.listStorages();
+    expect(ts.requests[0].url).toBe("/1/resources/storages");
+    expect(storages.map((s) => s.id)).toEqual(["aws:ml-training-artifacts", "r2:backup-bucket"]);
+    expect(storages.every((s) => s.type === "storage")).toBe(true);
+    expect(storages[0]).toMatchObject({
+      connectionId: "conn-1",
+      connectionType: "aws",
+      platform: "aws",
+      metadata: { region: "us-east-1" },
+    });
+    // Provider-specific extras pass through verbatim.
+    expect(storages[0].provider_scope).toBe("123456789012");
+  });
+
+  it("lists repositories with a connection_id query filter", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        repositories: [
+          {
+            type: "repository",
+            id: "ecr:ml-images/train",
+            name: "ml-images/train",
+            connection_id: "conn-1",
+            connection_type: "aws",
+            platform: "aws",
+            metadata: {},
+          },
+        ],
+      }),
+    );
+    const repos = await client.resources.listRepositories("conn-1");
+    expect(ts.requests[0].url).toBe("/1/resources/repositories?connection_id=conn-1");
+    expect(repos).toEqual([
+      {
+        type: "repository",
+        id: "ecr:ml-images/train",
+        name: "ml-images/train",
+        connectionId: "conn-1",
+        connectionType: "aws",
+        platform: "aws",
+        metadata: {},
+      },
+    ]);
+  });
+
+  it("lists VM pools via GET /1/resources/virtual-machine-pools", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        virtual_machine_pools: [
+          {
+            type: "vm-pool",
+            id: "platform:serverless-pool",
+            name: "Solti Serverless Pool",
+            connection_id: "",
+            connection_type: "aws",
+            platform: "aws",
+            metadata: { regions: ["us-east-1", "us-west-2"] },
+          },
+        ],
+      }),
+    );
+    const pools = await client.resources.listVMPools();
+    expect(ts.requests[0].url).toBe("/1/resources/virtual-machine-pools");
+    expect(pools[0]).toMatchObject({
+      type: "vm-pool",
+      id: "platform:serverless-pool",
+      name: "Solti Serverless Pool",
+      connectionId: "",
+      metadata: { regions: ["us-east-1", "us-west-2"] },
+    });
+  });
+});
+
 describe("waitUntilComplete", () => {
   it("polls until a terminal state and reports progress", async () => {
     const statuses = ["queued", "booting", "running", "succeeded"];
