@@ -84,6 +84,15 @@ export interface CreateJobRequest {
   /** Container retries inside the VM. */
   maxRetries?: number;
   /**
+   * Optional runtime bound (change 119): Kubernetes-style duration string —
+   * `"90s"`, `"45m"`, `"1h30m"`. Enforced by the VM's task-manager from
+   * container start (queued/booting time is not consumed): at expiry SIGTERM,
+   * ~30 s grace, then SIGKILL; the job finishes `failed` with the "Runtime
+   * timeout exceeded" marker. Omitted = unlimited. Invalid or non-positive
+   * strings are rejected `422`.
+   */
+  timeout?: string;
+  /**
    * Optional ISO 8601 datetime (e.g. `"2026-11-25T02:00:00Z"`): the job is
    * submitted immediately but stays `queued` at zero cost (no VM) until the
    * instant passes; the scheduler then provisions it normally. Timezone-aware

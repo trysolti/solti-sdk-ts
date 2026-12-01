@@ -199,6 +199,23 @@ describe("nested typed request interfaces", () => {
     }
   });
 
+  it("sends the timeout runtime bound verbatim on job + cronjob creates", async () => {
+    // Change 119: `timeout` is a Kubernetes-style duration string passed
+    // through; job_definition inherits it for every spawn (T-4).
+    ts.setHandler((_q, res) => json(res, { id: "j1", name: "n", status: "queued" }));
+    await client.jobs.create({ image: "alpine:3", timeout: "1h30m" });
+    expect(ts.requests[0].body).toMatchObject({ image: "alpine:3", timeout: "1h30m" });
+    ts.setHandler((_q, res) => json(res, { id: "c1", name: "n", cron_spec: "0 2 * * *", is_active: true }));
+    await client.cronjobs.create({
+      name: "bounded-nightly",
+      cronSpec: "0 2 * * *",
+      jobDefinition: { image: "alpine:3", timeout: "90s" },
+    });
+    expect(ts.requests[1].body).toMatchObject({
+      job_definition: { image: "alpine:3", timeout: "90s" },
+    });
+  });
+
   it("types cronjob jobDefinition as a job template without name", async () => {
     ts.setHandler((_q, res) => json(res, { id: "c1", name: "n", cron_spec: "0 2 * * *", is_active: true }));
     await client.cronjobs.create({
