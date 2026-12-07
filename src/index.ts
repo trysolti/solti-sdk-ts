@@ -75,6 +75,30 @@ export type {
 } from "./resources/resources.js";
 export { ResourcesResource, mapResource } from "./resources/resources.js";
 
+export type {
+  AgentSession,
+  AgentSessionHistoryOptions,
+  AgentSessionListFilters,
+  AgentSessionLogsEntry,
+  AgentSessionLogsOptions,
+  AgentSessionLogsPage,
+  AgentSessionMessageAccepted,
+  AgentSessionMessagesPage,
+  AgentSessionMetricPoint,
+  AgentSessionMetrics,
+  AgentSessionPage,
+  AgentSessionResources,
+  AgentSessionStatus,
+  AgentSessionTerminationReason,
+  AgentSessionUsage,
+  AgentSessionVolumes,
+  ChatMessage,
+  ChatMessageRole,
+  CreateAgentSessionRequest,
+  SendMessageRequest,
+} from "./resources/agent-sessions.js";
+export { AgentSessionsResource, mapAgentSession } from "./resources/agent-sessions.js";
+
 export { TERMINAL_STATUSES } from "./resources/shared.js";
 export type { WorkflowStatus } from "./resources/shared.js";
 export type {

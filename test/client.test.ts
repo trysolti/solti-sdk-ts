@@ -784,3 +784,244 @@ describe("keys resource", () => {
     expect(ts.requests.at(-1)).toMatchObject({ method: "DELETE", url: "/1/keys/ci-key" });
   });
 });
+
+describe("agent sessions resource (api 0.7.0)", () => {
+  const SESSION_RAW = {
+    id: "0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d",
+    organization_id: "org-1",
+    project_id: "proj-1",
+    name: "sess-ab12cd34",
+    status: "creating",
+    termination_reason: null,
+    model: "jev/auto",
+    image_tag: "1.4.0",
+    resources: { cpu: 2, memory: "8Gi" },
+    volumes: { autoManaged: true, connection: null },
+    idle_timeout_seconds: 900,
+    max_lifetime_seconds: 86400,
+    created_by: "user-1",
+    created_at: "2026-12-08T10:00:00Z",
+    updated_at: "2026-12-08T10:00:00Z",
+    started_at: null,
+    last_activity_at: null,
+    idle_deadline_at: null,
+    ended_at: null,
+    error_message: null,
+    job_id: null,
+    metrics_url: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/metrics",
+    logs_url: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/logs",
+  };
+
+  it("creates a session with a camelCase body and maps the 201 snake_case response", async () => {
+    ts.setHandler((_req, res) => json(res, 201, SESSION_RAW));
+    const session = await client.agentSessions.create({
+      name: "pair-programming",
+      model: "jev/auto",
+      resources: { cpu: 4, memory: "16Gi" },
+      storage: "my-workspace",
+    });
+    expect(ts.requests[0]).toMatchObject({ method: "POST", url: "/1/agent-sessions" });
+    expect(ts.requests[0].body).toEqual({
+      name: "pair-programming",
+      model: "jev/auto",
+      resources: { cpu: 4, memory: "16Gi" },
+      storage: "my-workspace",
+    });
+    expect(session).toMatchObject({
+      id: "0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d",
+      organizationId: "org-1",
+      projectId: "proj-1",
+      name: "sess-ab12cd34",
+      status: "creating",
+      model: "jev/auto",
+      imageTag: "1.4.0",
+      resources: { cpu: 2, memory: "8Gi" },
+      volumes: { autoManaged: true, connection: null },
+      idleTimeoutSeconds: 900,
+      maxLifetimeSeconds: 86400,
+      createdBy: "user-1",
+      createdAt: "2026-12-08T10:00:00Z",
+      metricsUrl: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/metrics",
+      logsUrl: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/logs",
+    });
+    expect(session.terminationReason).toBeNull();
+    expect(session.startedAt).toBeUndefined();
+  });
+
+  it("creates with an empty body when every field is omitted", async () => {
+    ts.setHandler((_req, res) => json(res, 201, SESSION_RAW));
+    await client.agentSessions.create();
+    expect(ts.requests[0].body).toEqual({});
+  });
+
+  it("lists sessions with query filters and the pagination envelope", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        items: [SESSION_RAW, { ...SESSION_RAW, id: "0193c7e0-bbbb-7e3a-9b1c-2d4f6a8b0c1d", name: "sess-ef56ab78", status: "ready" }],
+        total: 12,
+        offset: 20,
+        limit: 10,
+      }),
+    );
+    const page = await client.agentSessions.list({ status: "ready", limit: 10, offset: 20 });
+    expect(ts.requests[0].url).toBe("/1/agent-sessions?status=ready&offset=20&limit=10");
+    expect(page.total).toBe(12);
+    expect(page.offset).toBe(20);
+    expect(page.limit).toBe(10);
+    expect(page.items.map((s) => s.name)).toEqual(["sess-ab12cd34", "sess-ef56ab78"]);
+  });
+
+  it("gets a terminal session by name and maps the nullable lifecycle fields", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        ...SESSION_RAW,
+        status: "terminated",
+        termination_reason: "idle_timeout",
+        started_at: "2026-12-08T10:01:30Z",
+        last_activity_at: "2026-12-08T11:40:00Z",
+        idle_deadline_at: "2026-12-08T11:55:00Z",
+        ended_at: "2026-12-08T11:55:01Z",
+        job_id: "0193c7e1-cccc-7e3a-9b1c-2d4f6a8b0c1d",
+      }),
+    );
+    const session = await client.agentSessions.get("sess-ab12cd34");
+    expect(ts.requests[0].url).toBe("/1/agent-sessions/sess-ab12cd34");
+    expect(session.status).toBe("terminated");
+    expect(session.terminationReason).toBe("idle_timeout");
+    expect(session.startedAt).toBe("2026-12-08T10:01:30Z");
+    expect(session.idleDeadlineAt).toBe("2026-12-08T11:55:00Z");
+    expect(session.endedAt).toBe("2026-12-08T11:55:01Z");
+    expect(session.jobId).toBe("0193c7e1-cccc-7e3a-9b1c-2d4f6a8b0c1d");
+  });
+
+  it("sends a message and maps the 202 accepted response with the assigned seq", async () => {
+    ts.setHandler((_req, res) => json(res, 202, { seq: 7, status: "accepted" }));
+    const accepted = await client.agentSessions.sendMessage("sess-ab12cd34", { text: "fix the flaky test" });
+    expect(ts.requests[0]).toMatchObject({
+      method: "POST",
+      url: "/1/agent-sessions/sess-ab12cd34/messages",
+    });
+    expect(ts.requests[0].body).toEqual({ text: "fix the flaky test" });
+    expect(accepted).toEqual({ seq: 7, status: "accepted" });
+  });
+
+  it("surfaces send failures with the {error:{code,message}} envelope on the payload", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 503, { error: { code: "session_tunnel_unavailable", message: "The session tunnel is momentarily down; retry shortly." } }),
+    );
+    const error = await client.agentSessions.sendMessage("sess-ab12cd34", { text: "ping" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SoltiApiError);
+    expect((error as SoltiApiError).status).toBe(503);
+    expect((error as SoltiApiError).payload).toEqual({
+      error: { code: "session_tunnel_unavailable", message: "The session tunnel is momentarily down; retry shortly." },
+    });
+  });
+
+  it("maps BYOK model-credential validation failures (422 model_credentials_missing)", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 422, { error: { code: "model_credentials_missing", message: "The project has no model-provider connection (BYOK)." } }),
+    );
+    const error = await client.agentSessions.create({}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as SoltiApiError).payload).toMatchObject({ error: { code: "model_credentials_missing" } });
+  });
+
+  it("pages history with the seq cursor and maps the camelCase envelope", async () => {
+    ts.setHandler((_req, res) => {
+      if (ts.requests.length < 2) {
+        json(res, 200, {
+          items: [
+            { seq: 1, role: "user", content: { text: "fix the flaky test" }, usage: null, createdAt: "2026-12-08T10:02:00Z" },
+            {
+              seq: 2,
+              role: "assistant",
+              content: { text: "On it — rerunning the suite." },
+              usage: { input_tokens: 1200, output_tokens: 45 },
+              createdAt: "2026-12-08T10:02:11Z",
+            },
+          ],
+          nextFromSeq: 2,
+          hasMore: true,
+        });
+      } else {
+        json(res, 200, { items: [], nextFromSeq: 0, hasMore: false });
+      }
+    });
+    const page = await client.agentSessions.history("sess-ab12cd34", { fromSeq: 0, limit: 2 });
+    expect(ts.requests[0].url).toBe("/1/agent-sessions/sess-ab12cd34/messages?fromSeq=0&limit=2");
+    expect(page.items).toHaveLength(2);
+    expect(page.items[0]).toMatchObject({ seq: 1, role: "user", createdAt: "2026-12-08T10:02:00Z" });
+    expect(page.items[0]?.content.text).toBe("fix the flaky test");
+    expect(page.items[1]?.usage).toEqual({ input_tokens: 1200, output_tokens: 45 });
+    expect(page.nextFromSeq).toBe(2);
+    expect(page.hasMore).toBe(true);
+    const next = await client.agentSessions.history("sess-ab12cd34", { fromSeq: page.nextFromSeq });
+    expect(ts.requests[1].url).toBe("/1/agent-sessions/sess-ab12cd34/messages?fromSeq=2");
+    expect(next.items).toEqual([]);
+  });
+
+  it("stops a session and deletes a terminal one", async () => {
+    ts.setHandler((req, res) => {
+      if (req.url === "/1/agent-sessions/sess-ab12cd34/stop") json(res, 202, { status: "terminating" });
+      else if (req.method === "DELETE") {
+        res.writeHead(204);
+        res.end();
+      } else json(res, 200, {});
+    });
+    await client.agentSessions.stop("sess-ab12cd34");
+    expect(ts.requests[0]).toMatchObject({ method: "POST", url: "/1/agent-sessions/sess-ab12cd34/stop" });
+    await client.agentSessions.delete("sess-ab12cd34");
+    expect(ts.requests[1]).toMatchObject({ method: "DELETE", url: "/1/agent-sessions/sess-ab12cd34" });
+  });
+
+  it("maps the usage summary with the instanceClass camelCase exception", async () => {
+    ts.setHandler((_req, res) =>
+      json(res, 200, {
+        run_minutes: 115,
+        vm_allocated_seconds: 6941,
+        estimated_cost: 2.3,
+        actual_cost: 2.42,
+        instanceClass: "S",
+        storage_gb_month: 0.23,
+      }),
+    );
+    const usage = await client.agentSessions.usage("sess-ab12cd34");
+    expect(ts.requests[0].url).toBe("/1/agent-sessions/sess-ab12cd34/usage");
+    expect(usage).toEqual({
+      runMinutes: 115,
+      vmAllocatedSeconds: 6941,
+      estimatedCost: 2.3,
+      actualCost: 2.42,
+      instanceClass: "S",
+      storageGbMonth: 0.23,
+    });
+  });
+
+  it("maps the proxied metrics and logs readers (camelCase observability wire)", async () => {
+    ts.setHandler((req, res) => {
+      if (req.url?.startsWith("/1/agent-sessions/sess-ab12cd34/metrics")) {
+        json(res, 200, {
+          jobId: "0193c7e1-cccc-7e3a-9b1c-2d4f6a8b0c1d",
+          points: [
+            { ts: "2026-12-08T10:05:00Z", cpuPercent: 12.5, memBytes: 3_221_225_472 },
+            { ts: "2026-12-08T10:10:00Z", cpuPercent: 48.1, memBytes: 5_368_709_120, gpuPercent: 0, gpuMemBytes: 0 },
+          ],
+        });
+      } else {
+        json(res, 200, {
+          jobId: "0193c7e1-cccc-7e3a-9b1c-2d4f6a8b0c1d",
+          objects: [{ seq: 3, bytes: 512, content: "session server ready (pi 0.65.1)\n" }],
+          lastSeq: 3,
+        });
+      }
+    });
+    const metrics = await client.agentSessions.metrics("sess-ab12cd34");
+    expect(metrics.jobId).toBe("0193c7e1-cccc-7e3a-9b1c-2d4f6a8b0c1d");
+    expect(metrics.points[0]).toEqual({ ts: "2026-12-08T10:05:00Z", cpuPercent: 12.5, memBytes: 3_221_225_472 });
+    expect(metrics.points[1]?.gpuPercent).toBe(0);
+    const logs = await client.agentSessions.logs("sess-ab12cd34", { fromSeq: 3, limit: 20 });
+    expect(ts.requests[1].url).toBe("/1/agent-sessions/sess-ab12cd34/logs?fromSeq=3&limit=20");
+    expect(logs.lastSeq).toBe(3);
+    expect(logs.objects[0]).toMatchObject({ seq: 3, bytes: 512, content: "session server ready (pi 0.65.1)\n" });
+  });
+});

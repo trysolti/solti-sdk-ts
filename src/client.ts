@@ -11,6 +11,7 @@
  */
 
 import { AuthenticationError, PermissionDeniedError, RateLimitError, SoltiApiError, ValidationError } from "./errors.js";
+import { AgentSessionsResource } from "./resources/agent-sessions.js";
 import { ConnectionsResource } from "./resources/connections.js";
 import { CronjobsResource } from "./resources/cronjobs.js";
 import { JobsResource } from "./resources/jobs.js";
@@ -47,6 +48,8 @@ export class SoltiClient {
   readonly workflows: WorkflowsResource;
   /** Cloud resource discovery (api spec §3.5): listStorages / listRepositories / listVMPools. */
   readonly resources: ResourcesResource;
+  /** Interactive agent sessions (api 0.7.0): create / list / get / sendMessage / history / stop / delete / usage / metrics / logs. */
+  readonly agentSessions: AgentSessionsResource;
 
   constructor(options: SoltiClientOptions = {}) {
     const apiKey = options.apiKey ?? process.env.SOLTI_API_KEY;
@@ -63,6 +66,7 @@ export class SoltiClient {
     this.keys = new KeysResource(this);
     this.workflows = new WorkflowsResource(this);
     this.resources = new ResourcesResource(this);
+    this.agentSessions = new AgentSessionsResource(this);
   }
 
   /** Performs an API request. `path` is relative to the `/1` base (e.g. `jobs`). */

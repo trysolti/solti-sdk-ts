@@ -9,6 +9,11 @@ import type { AddressInfo } from "node:net";
 
 import {
   TERMINAL_STATUSES,
+  type AgentSession,
+  type AgentSessionMessagesPage,
+  type AgentSessionStatus,
+  type AgentSessionTerminationReason,
+  type ChatMessage,
   type CloudProvider,
   type ConnectionCredentials,
   type ConnectionType,
@@ -55,6 +60,22 @@ type AssertWorkflowStatus = AssertExtends<
   WorkflowStatus,
   "running" | "succeeded" | "failed" | "cancelled"
 >;
+type AssertAgentSessionStatus = AssertExtends<
+  AgentSessionStatus,
+  "creating" | "starting" | "ready" | "terminating" | "terminated" | "failed"
+>;
+type AssertAgentSessionTermination = AssertExtends<
+  NonNullable<AgentSession["terminationReason"]> | AgentSessionTerminationReason,
+  AgentSessionTerminationReason | null
+>;
+type AssertChatMessageWireKeys = AssertExtends<
+  keyof ChatMessage,
+  "seq" | "role" | "content" | "usage" | "createdAt"
+>;
+type AssertMessagesPageWireKeys = AssertExtends<
+  keyof AgentSessionMessagesPage,
+  "items" | "nextFromSeq" | "hasMore"
+>;
 
 const typeAssertions: AssertExtends<
   [
@@ -66,8 +87,12 @@ const typeAssertions: AssertExtends<
     AssertRole,
     AssertMacro,
     AssertWorkflowStatus,
+    AssertAgentSessionStatus,
+    AssertAgentSessionTermination,
+    AssertChatMessageWireKeys,
+    AssertMessagesPageWireKeys,
   ],
-  [true, true, true, true, true, true, true, true]
+  [true, true, true, true, true, true, true, true, true, true, true, true]
 > = true;
 
 void typeAssertions;
@@ -346,5 +371,75 @@ describe("resources discovery typed contracts (api spec §3.5)", () => {
     expect(rows).toHaveLength(1);
     const kinds: ResourceKind[] = [rows[0]!.type, "repository", "vm-pool"];
     expect(kinds).toContain("storage");
+  });
+});
+
+describe("agent session typed contracts (api 0.7.0)", () => {
+  it("accepts the exact session status set in list filters", async () => {
+    const statuses: AgentSessionStatus[] = [
+      "creating",
+      "starting",
+      "ready",
+      "terminating",
+      "terminated",
+      "failed",
+    ];
+    for (const status of statuses) {
+      ts.setHandler((_q, res) => json(res, { items: [], total: 0, offset: 0, limit: 50 }));
+      await client.agentSessions.list({ status });
+      expect(ts.requests.at(-1)?.url).toBe(`/1/agent-sessions?status=${status}`);
+    }
+  });
+
+  it("types the create request with resources/storage and maps the camelCase session", async () => {
+    const session: AgentSession = {
+      id: "0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d",
+      organizationId: "org-1",
+      projectId: "proj-1",
+      name: "sess-ab12cd34",
+      status: "creating",
+      terminationReason: null,
+      model: "jev/auto",
+      imageTag: "1.4.0",
+      resources: { cpu: 2, memory: "8Gi" },
+      volumes: { autoManaged: true, connection: null },
+      idleTimeoutSeconds: 900,
+      maxLifetimeSeconds: 86400,
+      createdBy: "user-1",
+      metricsUrl: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/metrics",
+      logsUrl: "/1/agent-sessions/0193c7e0-aaaa-7e3a-9b1c-2d4f6a8b0c1d/logs",
+    };
+    ts.setHandler((_q, res) => json(res, session));
+    const created: AgentSession = await client.agentSessions.create({
+      model: "jev/auto",
+      resources: { cpu: 2, memory: "8Gi" },
+      storage: "my-workspace",
+    });
+    expect(created.resources).toEqual({ cpu: 2, memory: "8Gi" });
+    expect(created.volumes.autoManaged).toBe(true);
+    expect(ts.requests[0].body).toEqual({
+      model: "jev/auto",
+      resources: { cpu: 2, memory: "8Gi" },
+      storage: "my-workspace",
+    });
+  });
+
+  it("keeps the chat.jsonl wire keys (createdAt camelCase) on ChatMessage history pages", async () => {
+    ts.setHandler((_q, res) =>
+      json(res, {
+        items: [
+          { seq: 1, role: "user", content: { text: "hello" }, usage: null, createdAt: "2026-12-08T10:02:00Z" },
+        ],
+        nextFromSeq: 1,
+        hasMore: false,
+      }),
+    );
+    const page: AgentSessionMessagesPage = await client.agentSessions.history("sess-ab12cd34");
+    const message: ChatMessage = page.items[0]!;
+    expect(message.createdAt).toBe("2026-12-08T10:02:00Z");
+    expect(message.content.text).toBe("hello");
+    expect(message.usage).toBeNull();
+    expect(page.nextFromSeq).toBe(1);
+    expect(page.hasMore).toBe(false);
   });
 });
